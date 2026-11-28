@@ -79,7 +79,27 @@ class MainActivity : Activity() {
         val admin = ComponentName(this, AdminReceiver::class.java)
         val pkgs = allowedApps().map { it.activityInfo.packageName } + packageName
         dpm.setLockTaskPackages(admin, pkgs.toTypedArray())
+        // keep Home button (returns to this screen) and status bar info; block recents/notifications
+        dpm.setLockTaskFeatures(admin,
+            DevicePolicyManager.LOCK_TASK_FEATURE_HOME or DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO)
+        // make this app the permanent home screen
+        val home = android.content.IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT)
+        }
+        dpm.addPersistentPreferredActivity(admin, home, ComponentName(this, MainActivity::class.java))
         startLockTask()
+    }
+
+    // Used by "Exit Kiosk": removes the lock completely, no factory reset needed
+    private fun releaseDeviceOwner() {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        try { stopLockTask() } catch (_: Exception) {}
+        try {
+            dpm.clearPackagePersistentPreferredActivities(
+                ComponentName(this, AdminReceiver::class.java), packageName)
+        } catch (_: Exception) {}
+        dpm.clearDeviceOwnerApp(packageName)
     }
 
     // ---------- home screen (dark, clock top-left, icons left, (i) bottom-left) ----------
@@ -189,7 +209,7 @@ class MainActivity : Activity() {
             addView(viewRow("Settings") { showSettingsPanel() })
             addView(viewRow("Exit Kiosk") {
                 checkPin {
-                    try { stopLockTask() } catch (_: Exception) {}
+                    releaseDeviceOwner()
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 }
             })
